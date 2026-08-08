@@ -16,6 +16,7 @@ h1{text-align:center;font-size:1.4rem;margin-bottom:16px;color:#81c784}
 .card{background:var(--card);padding:16px;border-radius:12px;margin-bottom:16px;border:1px solid var(--border)}
 label{font-size:.85rem;color:var(--dim);display:block;margin-bottom:6px}
 input,select{width:100%;padding:12px;background:#2a2a2a;border:1px solid var(--border);color:var(--text);border-radius:8px;font-size:1rem;margin-bottom:12px}
+.summary-banner{background:#2a3a2b;border:1px solid #417544;color:#a5d6a7;padding:12px;border-radius:8px;text-align:center;font-weight:bold;font-size:.95rem;margin-bottom:16px}
 .btn{width:100%;padding:14px;border:0;border-radius:8px;font-weight:bold;font-size:1rem;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .btn-primary{background:var(--accent);color:white;margin-bottom:8px}
 .btn-danger{background:#c62828;color:white;margin-top:8px}
@@ -40,6 +41,27 @@ input,select{width:100%;padding:12px;background:#2a2a2a;border:1px solid var(--b
 <option value="2">2 Courts (8 players/round)</option>
 <option value="3">3 Courts (12 players/round)</option>
 </select>
+
+<label for="bookingDuration">Total Court Booking Duration</label>
+<select id="bookingDuration">
+<option value="30">30 min</option>
+<option value="60" selected>1 hour</option>
+<option value="90">1.5 hours</option>
+<option value="120">2 hours</option>
+<option value="150">2.5 hours</option>
+<option value="180">3 hours</option>
+<option value="210">3.5 hours</option>
+<option value="240">4 hours</option>
+</select>
+
+<label for="gameDuration">Game Duration</label>
+<select id="gameDuration">
+<option value="10" selected>10 minutes</option>
+<option value="12">12 minutes</option>
+<option value="15">15 minutes</option>
+</select>
+
+<div class="summary-banner" id="timeSummary"></div>
 
 <label for="playerName">Add Present Player</label>
 <div style="display:flex;gap:8px">
@@ -78,6 +100,18 @@ function escapeHTML(value){
   return String(value).replace(/[&<>"']/g,function(ch){
     return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch];
   });
+}
+
+function updateCalculation(){
+  var bookingMins = parseInt(document.getElementById("bookingDuration").value, 10);
+  var gameMins = parseInt(document.getElementById("gameDuration").value, 10);
+  var rounds = Math.floor(bookingMins / gameMins);
+
+  var hrs = bookingMins / 60;
+  var timeStr = hrs === 1 ? "1 hour" : hrs + " hours";
+
+  document.getElementById("timeSummary").textContent = rounds + " rounds × " + gameMins + " min = " + timeStr;
+  return rounds;
 }
 
 function addPlayer(){
@@ -138,9 +172,15 @@ function shuffleArray(array){
 function generateSchedule(){
   var courtCount=parseInt(document.getElementById("courtCount").value,10);
   var capacityPerRound=courtCount*4;
+  var totalRounds = updateCalculation();
 
   if(players.length<4){
     alert("You need at least 4 players to generate matches!");
+    return;
+  }
+
+  if(totalRounds <= 0){
+    alert("Game duration cannot be longer than total court booking duration.");
     return;
   }
 
@@ -149,7 +189,6 @@ function generateSchedule(){
   });
 
   var roundsHTML="";
-  var totalRounds=8;
 
   for(var r=1;r<=totalRounds;r++){
     activePlayers=shuffleArray(activePlayers);
@@ -207,6 +246,9 @@ document.addEventListener("DOMContentLoaded",function(){
   document.getElementById("generateBtn").addEventListener("click",generateSchedule);
   document.getElementById("resetBtn").addEventListener("click",resetApp);
 
+  document.getElementById("bookingDuration").addEventListener("change",updateCalculation);
+  document.getElementById("gameDuration").addEventListener("change",updateCalculation);
+
   document.getElementById("playerName").addEventListener("keydown",function(e){
     if(e.key==="Enter"){
       e.preventDefault();
@@ -214,6 +256,7 @@ document.addEventListener("DOMContentLoaded",function(){
     }
   });
 
+  updateCalculation();
   loadPlayers();
 });
 })();
