@@ -160,17 +160,23 @@ function renderPlayers(){
   });
 }
 
-function shuffleArray(array){
-  var arr=array.slice();
-  for(var i=arr.length-1;i>0;i--){
-    var j=Math.floor(Math.random()*(i+1));
-    var temp=arr[i]; arr[i]=arr[j]; arr[j]=temp;
-  }
-  return arr;
-}
-
 function getPairKey(name1, name2) {
   return [name1, name2].sort().join("||");
+}
+
+function getSubsets(array, size) {
+  var result = [];
+  function p(t, i) {
+    if (t.length === size) {
+      result.push(t);
+      return;
+    }
+    if (i >= array.length) return;
+    p(t.concat([array[i]]), i + 1);
+    p(t, i + 1);
+  }
+  p([], 0);
+  return result;
 }
 
 function generateSchedule(){
@@ -193,34 +199,74 @@ function generateSchedule(){
   });
 
   var partnerHistory = {};
+  var opponentHistory = {};
 
   var roundsHTML="";
 
   for(var r=1; r<=totalRounds; r++){
-    // Add small random noise so players with same play count break ties randomly
-    activePlayers.forEach(function(p){
-      p.sortWeight = p.played + (Math.random() * 0.5);
+    // Find min play count among active players
+    var minPlayed = Math.min.apply(Math, activePlayers.map(function(p){ return p.played; }));
+    
+    // Players with minimum play count get priority
+    var priorityGroup = activePlayers.filter(function(p){ return p.played === minPlayed; });
+    var secondaryGroup = activePlayers.filter(function(p){ return p.played > minPlayed; });
+
+    var playingCount = Math.min(capacityPerRound, activePlayers.length);
+    playingCount = Math.floor(playingCount / 4) * 4;
+    if(playingCount === 0) playingCount = 4;
+
+    var candidateGroup = [];
+
+    if (priorityGroup.length >= playingCount) {
+      // Pick best subset from priority group
+      var possibleSubsets = getSubsets(priorityGroup, playingCount);
+      // Shuffle subsets so tie-breaker is random
+      possibleSubsets.sort(function(){ return Math.random() - 0.5; });
+      
+      // Pick subset that minimizes repeat interactions among selected players
+      var bestSubset = possibleSubsets[0];
+      var bestScore = Infinity;
+
+      possibleSubsets.slice(0, 50).forEach(function(sub){
+        var score = 0;
+        for(var i=0; i<sub.length; i++){
+          for(var j=i+1; j<sub.length; j++){
+            var key = getPairKey(sub[i].name, sub[j].name);
+            score += (partnerHistory[key] || 0) * 3 + (opponentHistory[key] || 0);
+          }
+        }
+        if(score < bestScore){
+          bestScore = score;
+          bestSubset = sub;
+        }
+      });
+      candidateGroup = bestSubset;
+    } else {
+      // Priority group isn't big enough, fill remainder from secondary group
+      candidateGroup = priorityGroup.slice();
+      var needed = playingCount - candidateGroup.length;
+      secondaryGroup.sort(function(a,b){ return a.played - b.played || (Math.random() - 0.5); });
+      candidateGroup = candidateGroup.concat(secondaryGroup.slice(0, needed));
+    }
+
+    var restingGroup = activePlayers.filter(function(p){
+      return !candidateGroup.some(function(cg){ return cg.name === p.name; });
     });
-    activePlayers.sort(function(a,b){ return a.sortWeight - b.sortWeight; });
 
-    var playingCount=Math.min(capacityPerRound, activePlayers.length);
-    playingCount=Math.floor(playingCount/4)*4;
-    if(playingCount===0) playingCount=4;
+    candidateGroup.forEach(function(p){ p.played++; });
 
-    var playingGroup=activePlayers.slice(0, playingCount);
-    var restingGroup=activePlayers.slice(playingCount);
+    roundsHTML += '<div class="match-card">';
+    roundsHTML += '<div class="match-header">ROUND '+r+'</div>';
 
-    playingGroup.forEach(function(p){ p.played++; });
-
-    roundsHTML+='<div class="match-card">';
-    roundsHTML+='<div class="match-header">ROUND '+r+'</div>';
+    // Shuffle candidate group before assigning courts
+    candidateGroup.sort(function(){ return Math.random() - 0.5; });
 
     for(var c=0; c<courtCount; c++){
-      var courtPlayers=playingGroup.slice(c*4, (c+1)*4);
-      if(courtPlayers.length===4){
+      var courtPlayers = candidateGroup.slice(c*4, (c+1)*4);
+      if(courtPlayers.length === 4){
         var p0 = courtPlayers[0], p1 = courtPlayers[1], p2 = courtPlayers[2], p3 = courtPlayers[3];
         
-        // Test all 3 possible 2v2 pairings on this court to find the one with least repeat teammates
+        // Evaluate all 3 possible 2v2 arrangements for this court
         var combos = [
           { teamA: [p0, p1], teamB: [p2, p3] },
           { teamA: [p0, p2], teamB: [p1, p3] },
@@ -228,25 +274,42 @@ function generateSchedule(){
         ];
 
         combos.forEach(function(combo){
-          var keyA = getPairKey(combo.teamA[0].name, combo.teamA[1].name);
-          var keyB = getPairKey(combo.teamB[0].name, combo.teamB[1].name);
-          var countA = partnerHistory[keyA] || 0;
-          var countB = partnerHistory[keyB] || 0;
-          // Small random tie-breaker to avoid rigid preference
-          combo.score = countA + countB + (Math.random() * 0.1);
+          var tAKey = getPairKey(combo.teamA[0].name, combo.teamA[1].name);
+          var tBKey = getPairKey(combo.teamB[0].name, combo.teamB[1].name);
+          
+          // Heavy penalty for repeating teammates
+          var partnerPenalty = ((partnerHistory[tAKey] || 0) + (partnerHistory[tBKey] || 0)) * 10;
+
+          // Moderate penalty for repeating opponents
+          var oppPenalty = 0;
+          combo.teamA.forEach(function(aP){
+            combo.teamB.forEach(function(bP){
+              var oKey = getPairKey(aP.name, bP.name);
+              oppPenalty += (opponentHistory[oKey] || 0);
+            });
+          });
+
+          combo.score = partnerPenalty + oppPenalty + (Math.random() * 0.1);
         });
 
         combos.sort(function(a,b){ return a.score - b.score; });
         var bestCombo = combos[0];
 
-        // Record chosen team pairings in history
-        var keyA = getPairKey(bestCombo.teamA[0].name, bestCombo.teamA[1].name);
-        var keyB = getPairKey(bestCombo.teamB[0].name, bestCombo.teamB[1].name);
-        partnerHistory[keyA] = (partnerHistory[keyA] || 0) + 1;
-        partnerHistory[keyB] = (partnerHistory[keyB] || 0) + 1;
+        // Record history
+        var tAKey = getPairKey(bestCombo.teamA[0].name, bestCombo.teamA[1].name);
+        var tBKey = getPairKey(bestCombo.teamB[0].name, bestCombo.teamB[1].name);
+        partnerHistory[tAKey] = (partnerHistory[tAKey] || 0) + 1;
+        partnerHistory[tBKey] = (partnerHistory[tBKey] || 0) + 1;
 
-        var borderStyle=c>0?'style="margin-top:8px;border-top:1px dashed #333;padding-top:8px"':"";
-        roundsHTML+='<div class="match-teams" '+borderStyle+'>'
+        bestCombo.teamA.forEach(function(aP){
+          bestCombo.teamB.forEach(function(bP){
+            var oKey = getPairKey(aP.name, bP.name);
+            opponentHistory[oKey] = (opponentHistory[oKey] || 0) + 1;
+          });
+        });
+
+        var borderStyle = c > 0 ? 'style="margin-top:8px;border-top:1px dashed #333;padding-top:8px"' : "";
+        roundsHTML += '<div class="match-teams" '+borderStyle+'>'
           +'<div>'+escapeHTML(bestCombo.teamA[0].name)+'<br>'+escapeHTML(bestCombo.teamA[1].name)+'</div>'
           +'<div class="vs">VS<br><small style="color:#666">Court '+(c+1)+'</small></div>'
           +'<div>'+escapeHTML(bestCombo.teamB[0].name)+'<br>'+escapeHTML(bestCombo.teamB[1].name)+'</div>'
@@ -254,21 +317,21 @@ function generateSchedule(){
       }
     }
 
-    if(restingGroup.length>0){
-      var restingNames=restingGroup.map(function(p){return escapeHTML(p.name);}).join(", ");
-      roundsHTML+='<div class="resting-section"><strong>Resting:</strong> '+restingNames+'</div>';
+    if(restingGroup.length > 0){
+      var restingNames = restingGroup.map(function(p){ return escapeHTML(p.name); }).join(", ");
+      roundsHTML += '<div class="resting-section"><strong>Resting:</strong> '+restingNames+'</div>';
     }
-    roundsHTML+='</div>';
+    roundsHTML += '</div>';
   }
 
-  roundsHTML+='<div style="margin-top:16px;font-size:.85rem;color:var(--dim)">'
+  roundsHTML += '<div style="margin-top:16px;font-size:.85rem;color:var(--dim)">'
     +'<strong>Total Games Per Person:</strong><br>'
-    +activePlayers.map(function(p){return escapeHTML(p.name)+": "+p.played;}).join(" | ")
+    +activePlayers.map(function(p){ return escapeHTML(p.name)+": "+p.played; }).join(" | ")
     +'</div>';
 
-  document.getElementById("scheduleOutput").innerHTML=roundsHTML;
-  document.getElementById("setupCard").style.display="none";
-  document.getElementById("scheduleCard").style.display="block";
+  document.getElementById("scheduleOutput").innerHTML = roundsHTML;
+  document.getElementById("setupCard").style.display = "none";
+  document.getElementById("scheduleCard").style.display = "block";
   window.scrollTo(0,0);
 }
 
