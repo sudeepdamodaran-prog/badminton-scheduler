@@ -169,6 +169,10 @@ function shuffleArray(array){
   return arr;
 }
 
+function getPairKey(name1, name2) {
+  return [name1, name2].sort().join("||");
+}
+
 function generateSchedule(){
   var courtCount=parseInt(document.getElementById("courtCount").value,10);
   var capacityPerRound=courtCount*4;
@@ -185,35 +189,67 @@ function generateSchedule(){
   }
 
   var activePlayers=players.map(function(p){
-    return {name:p.name,played:0};
+    return {name:p.name, played:0};
   });
+
+  var partnerHistory = {};
 
   var roundsHTML="";
 
-  for(var r=1;r<=totalRounds;r++){
-    activePlayers=shuffleArray(activePlayers);
-    activePlayers.sort(function(a,b){return a.played-b.played;});
+  for(var r=1; r<=totalRounds; r++){
+    // Add small random noise so players with same play count break ties randomly
+    activePlayers.forEach(function(p){
+      p.sortWeight = p.played + (Math.random() * 0.5);
+    });
+    activePlayers.sort(function(a,b){ return a.sortWeight - b.sortWeight; });
 
-    var playingCount=Math.min(capacityPerRound,activePlayers.length);
+    var playingCount=Math.min(capacityPerRound, activePlayers.length);
     playingCount=Math.floor(playingCount/4)*4;
     if(playingCount===0) playingCount=4;
 
-    var playingGroup=activePlayers.slice(0,playingCount);
+    var playingGroup=activePlayers.slice(0, playingCount);
     var restingGroup=activePlayers.slice(playingCount);
 
-    playingGroup.forEach(function(p){p.played++;});
+    playingGroup.forEach(function(p){ p.played++; });
 
     roundsHTML+='<div class="match-card">';
     roundsHTML+='<div class="match-header">ROUND '+r+'</div>';
 
-    for(var c=0;c<courtCount;c++){
-      var courtPlayers=playingGroup.slice(c*4,(c+1)*4);
+    for(var c=0; c<courtCount; c++){
+      var courtPlayers=playingGroup.slice(c*4, (c+1)*4);
       if(courtPlayers.length===4){
+        var p0 = courtPlayers[0], p1 = courtPlayers[1], p2 = courtPlayers[2], p3 = courtPlayers[3];
+        
+        // Test all 3 possible 2v2 pairings on this court to find the one with least repeat teammates
+        var combos = [
+          { teamA: [p0, p1], teamB: [p2, p3] },
+          { teamA: [p0, p2], teamB: [p1, p3] },
+          { teamA: [p0, p3], teamB: [p1, p2] }
+        ];
+
+        combos.forEach(function(combo){
+          var keyA = getPairKey(combo.teamA[0].name, combo.teamA[1].name);
+          var keyB = getPairKey(combo.teamB[0].name, combo.teamB[1].name);
+          var countA = partnerHistory[keyA] || 0;
+          var countB = partnerHistory[keyB] || 0;
+          // Small random tie-breaker to avoid rigid preference
+          combo.score = countA + countB + (Math.random() * 0.1);
+        });
+
+        combos.sort(function(a,b){ return a.score - b.score; });
+        var bestCombo = combos[0];
+
+        // Record chosen team pairings in history
+        var keyA = getPairKey(bestCombo.teamA[0].name, bestCombo.teamA[1].name);
+        var keyB = getPairKey(bestCombo.teamB[0].name, bestCombo.teamB[1].name);
+        partnerHistory[keyA] = (partnerHistory[keyA] || 0) + 1;
+        partnerHistory[keyB] = (partnerHistory[keyB] || 0) + 1;
+
         var borderStyle=c>0?'style="margin-top:8px;border-top:1px dashed #333;padding-top:8px"':"";
         roundsHTML+='<div class="match-teams" '+borderStyle+'>'
-          +'<div>'+escapeHTML(courtPlayers[0].name)+'<br>'+escapeHTML(courtPlayers[1].name)+'</div>'
+          +'<div>'+escapeHTML(bestCombo.teamA[0].name)+'<br>'+escapeHTML(bestCombo.teamA[1].name)+'</div>'
           +'<div class="vs">VS<br><small style="color:#666">Court '+(c+1)+'</small></div>'
-          +'<div>'+escapeHTML(courtPlayers[2].name)+'<br>'+escapeHTML(courtPlayers[3].name)+'</div>'
+          +'<div>'+escapeHTML(bestCombo.teamB[0].name)+'<br>'+escapeHTML(bestCombo.teamB[1].name)+'</div>'
           +'</div>';
       }
     }
