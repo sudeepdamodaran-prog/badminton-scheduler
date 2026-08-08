@@ -6,7 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#121212">
-<title>Badminton Court Scheduler v1.2.0</title>
+<title>Badminton Court Scheduler v1.3.0</title>
 <link rel="manifest" href="manifest.webmanifest">
 <style>
 :root{--bg:#121212;--card:#1e1e1e;--accent:#2e7d32;--text:#fff;--dim:#a0a0a0;--border:#333}
@@ -21,8 +21,9 @@ input,select{width:100%;padding:12px;background:#2a2a2a;border:1px solid var(--b
 .btn{width:100%;padding:14px;border:0;border-radius:8px;font-weight:bold;font-size:1rem;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .btn-primary{background:var(--accent);color:white;margin-bottom:8px}
 .btn-danger{background:#c62828;color:white;margin-top:8px}
-.player-tag-container{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.player-tag-container{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;margin-bottom:12px}
 .player-tag{background:#2a2a2a;border:1px solid var(--border);padding:6px 12px;border-radius:16px;font-size:.9rem;display:flex;align-items:center;gap:6px}
+.pair-tag{background:#1b382b;border-color:#2e7d32;color:#a5d6a7}
 .remove-btn{color:#e57373;font-weight:bold;padding-left:4px;cursor:pointer}
 .match-card{background:#252525;border-left:4px solid #81c784;padding:12px;border-radius:8px;margin-bottom:12px}
 .match-header{font-weight:bold;color:#81c784;font-size:.9rem;margin-bottom:8px}
@@ -34,7 +35,7 @@ input,select{width:100%;padding:12px;background:#2a2a2a;border:1px solid var(--b
 </head>
 <body>
 <h1>🏸 Court Scheduler</h1>
-<div class="version-tag">v1.2.0</div>
+<div class="version-tag">v1.3.0</div>
 
 <div class="card" id="setupCard">
 <label for="courtCount">Number of Courts Available</label>
@@ -70,8 +71,18 @@ input,select{width:100%;padding:12px;background:#2a2a2a;border:1px solid var(--b
 <input type="text" id="playerName" placeholder="Enter name" style="margin-bottom:0" autocomplete="off" enterkeyhint="done">
 <button type="button" class="btn btn-primary small-btn" id="addBtn">Add</button>
 </div>
-
 <div class="player-tag-container" id="playerList"></div>
+
+<hr style="border:0;border-top:1px solid var(--border);margin:16px 0">
+
+<label>Guaranteed Teammates (Play at least 1 game together)</label>
+<div style="display:flex;gap:8px;margin-bottom:8px">
+<select id="pairPlayer1" style="margin-bottom:0"><option value="">Select Player 1</option></select>
+<select id="pairPlayer2" style="margin-bottom:0"><option value="">Select Player 2</option></select>
+<button type="button" class="btn btn-primary small-btn" id="addPairBtn">Link</button>
+</div>
+<div class="player-tag-container" id="pairList"></div>
+
 <button type="button" class="btn btn-primary" style="margin-top:16px" id="generateBtn">Generate Schedule</button>
 </div>
 
@@ -85,6 +96,7 @@ input,select{width:100%;padding:12px;background:#2a2a2a;border:1px solid var(--b
 "use strict";
 
 var players = [];
+var preferredPairs = []; // Array of pair keys: "Name1||Name2"
 
 function savePlayers(){
   try { localStorage.setItem("badmintonPlayers", JSON.stringify(players)); } catch(e){}
@@ -136,7 +148,15 @@ function addPlayer(){
 }
 
 function removePlayer(index){
+  var removedName = players[index].name;
   players.splice(index,1);
+  
+  // Clean up any pairs involving the removed player
+  preferredPairs = preferredPairs.filter(function(key){
+    var parts = key.split("||");
+    return parts[0] !== removedName && parts[1] !== removedName;
+  });
+
   savePlayers();
   renderPlayers();
 }
@@ -156,6 +176,81 @@ function renderPlayers(){
     remove.setAttribute("role","button");
     remove.setAttribute("aria-label","Remove "+player.name);
     remove.addEventListener("click",function(){ removePlayer(index); });
+
+    tag.appendChild(remove);
+    container.appendChild(tag);
+  });
+
+  updatePairDropdowns();
+  renderPairs();
+}
+
+function updatePairDropdowns(){
+  var select1 = document.getElementById("pairPlayer1");
+  var select2 = document.getElementById("pairPlayer2");
+
+  select1.innerHTML = '<option value="">Select Player 1</option>';
+  select2.innerHTML = '<option value="">Select Player 2</option>';
+
+  players.forEach(function(p){
+    var opt1 = document.createElement("option");
+    opt1.value = p.name;
+    opt1.textContent = p.name;
+    select1.appendChild(opt1);
+
+    var opt2 = document.createElement("option");
+    opt2.value = p.name;
+    opt2.textContent = p.name;
+    select2.appendChild(opt2);
+  });
+}
+
+function addPair(){
+  var p1 = document.getElementById("pairPlayer1").value;
+  var p2 = document.getElementById("pairPlayer2").value;
+
+  if(!p1 || !p2){
+    alert("Please select two players.");
+    return;
+  }
+  if(p1 === p2){
+    alert("Please select two different players.");
+    return;
+  }
+
+  var key = getPairKey(p1, p2);
+  if(preferredPairs.indexOf(key) !== -1){
+    alert("This pair is already linked!");
+    return;
+  }
+
+  preferredPairs.push(key);
+  renderPairs();
+
+  document.getElementById("pairPlayer1").value = "";
+  document.getElementById("pairPlayer2").value = "";
+}
+
+function removePair(key){
+  preferredPairs = preferredPairs.filter(function(k){ return k !== key; });
+  renderPairs();
+}
+
+function renderPairs(){
+  var container = document.getElementById("pairList");
+  container.innerHTML = "";
+
+  preferredPairs.forEach(function(key){
+    var names = key.split("||");
+    var tag = document.createElement("div");
+    tag.className = "player-tag pair-tag";
+    tag.textContent = names[0] + " & " + names[1];
+
+    var remove = document.createElement("span");
+    remove.className = "remove-btn";
+    remove.textContent = "✕";
+    remove.setAttribute("role","button");
+    remove.addEventListener("click", function(){ removePair(key); });
 
     tag.appendChild(remove);
     container.appendChild(tag);
@@ -230,6 +325,11 @@ function generateSchedule(){
           for(var j=i+1; j<sub.length; j++){
             var key = getPairKey(sub[i].name, sub[j].name);
             score += (partnerHistory[key] || 0) * 3 + (opponentHistory[key] || 0);
+
+            // Reward subsets that include unfulfilled guaranteed pairs
+            if(preferredPairs.indexOf(key) !== -1 && (partnerHistory[key] || 0) === 0){
+              score -= 100; // Big bonus to prioritize bringing this pair onto the court together
+            }
           }
         }
         if(score < bestScore){
@@ -282,6 +382,14 @@ function generateSchedule(){
           });
 
           combo.score = partnerPenalty + oppPenalty + (Math.random() * 0.1);
+
+          // Force combo selection if it fulfills an unfulfilled guaranteed pair
+          if(preferredPairs.indexOf(tAKey) !== -1 && (partnerHistory[tAKey] || 0) === 0){
+            combo.score -= 500;
+          }
+          if(preferredPairs.indexOf(tBKey) !== -1 && (partnerHistory[tBKey] || 0) === 0){
+            combo.score -= 500;
+          }
         });
 
         combos.sort(function(a,b){ return a.score - b.score; });
@@ -333,6 +441,7 @@ function resetApp(){
 
 document.addEventListener("DOMContentLoaded",function(){
   document.getElementById("addBtn").addEventListener("click",addPlayer);
+  document.getElementById("addPairBtn").addEventListener("click",addPair);
   document.getElementById("generateBtn").addEventListener("click",generateSchedule);
   document.getElementById("resetBtn").addEventListener("click",resetApp);
 
